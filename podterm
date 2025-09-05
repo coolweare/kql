@@ -1,0 +1,18 @@
+let window = 1d;
+let threshold = 10m;
+// When did each pod first show as Terminating?
+let firstTerminating =
+    KubePodInventory
+    | where TimeGenerated > ago(window)
+    | where PodStatus =~ "Terminating"
+    | summarize FirstTerminating=min(TimeGenerated) by ClusterName, Namespace, PodName;
+// What is each pod's latest status?
+let latest =
+    KubePodInventory
+    | where TimeGenerated > ago(window)
+    | summarize arg_max(TimeGenerated, *) by ClusterName, Namespace, PodName;
+latest
+| join kind=inner firstTerminating on ClusterName, Namespace, PodName
+| where PodStatus =~ "Terminating" and now() - FirstTerminating > threshold
+| project ClusterName, Namespace, PodName, FirstTerminating, MinutesStuck = round(todouble(now() - FirstTerminating) / 1m, 1), Node=Computer, PodIP=PodIp
+| order by MinutesStuck desc
